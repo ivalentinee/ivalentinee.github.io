@@ -1,0 +1,902 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1"><!-- Begin Jekyll SEO tag v2.5.0 -->
+<title>MVC authorization | ivalentinee</title>
+<meta name="generator" content="Jekyll v3.8.5" />
+<meta property="og:title" content="MVC authorization" />
+<meta property="og:locale" content="en" />
+<meta name="description" content="Introduction Some time ago me and colleagues at work argued over authorization. And I came up with some theory around the subject at that discussion. Plus I had to implement authorization myself later, and I have now both theoretical and practical background for authorization which I decided to share. I strongly recommend to read about authorization in general before reading this article. I haven’t read any books on authorization. But if you are to read one — go ahead, it’d be better than reading my blog post. Defining the basics Let’s define what base entities are used for authorization and what “authorization” is. System Either an entire system (broad) or specific authorization module (narrow). IO In case of MVC applications controller and view layers form IO of an application. Subject Action performer. External subject is an actual actor (mostly human beings). Internal subject is system-level object that represents external subject. Usually it’s a user record. The process of mapping external object into internal object is done by either identification or authentication, so I’m not going to discuss it in this article and assume, that we already somehow mapped one into another and operate on internal subject. I’ll denote subject as s (). Action Subject’s intention towards system. Typical web action is one of CRUD methods (but that’s just an example — there’re many more). Like printing a document. Or dropping nuclear bombs. I’ll denote subject as a (). Likewise subject action is mapped from external to internal. Usually by application router. Object Subject’s action target. Example: user wants to delete his comment. In this example comment is an object. In this article object means authorization object. Authorization object does not equal system object and it (authorization object) may be a single system object as well as many system objects. Nuclear bomb example: if user wants to send it to Moscow authorization object may consist of just the bomb, just Moscow or even both. So I’ll define authorization object as a set of system objects, so it (authorization object) naturally is a subset of all system objects: Likewise subjects we’re only going to use internal objects for this article Authorization rules (policies) Authorization policy or rules is a predicate that tells if subject is allowed to perform action towards object. It’s obvious that such predicate domain is a cartesian product of subjects, actions and objects (). Black and white lists This is plain subject, but I’ll discuss it anyway. Rules can be defined in two ways: “allow all but rules” or “deny all but rules”. Set of rules that allow nothing but specified is called white list. Set of rules that allow anything but specified is called black list. “Allow anything” is considered a bad practice usually, ‘cause missing rules result in excess access (rather then insufficient access for white list). Closed world assumption for authorization rules Closed world assumption applied to authorization rules can be described as: “If predicate is not explicitly defined for subject , action and object it is implicitly defined as false”. Applying such assumption allows us to define only truth-resolving cases omitting all false cases. To avoid ambiguity either white or black list should be used, but not both. Otherwise CWA can’t be applied and both “true” and “false” cases should be explicitly defined. Which leads to redundancy. Not very good. Splitting predicate definition Defining one massive rule for everything is not that convenient (just imagine that huge if statement). So authorization predicate is usually splitted into smaller predicates combined with disjunction: . Grouping objects As system objects almost always can be changed building rules for every is nearly impossible. In such case (again, almost always) authorization predicate is defined with rules on subsets of . It makes sense use non-intersecting , thus every lesser predicate will exclusivly define each case: . Whole process Subject identification As noted above subject mapping is done by authenticaiton or identification. Both processes are well described in many books and articles, tons of technologies are developed (kerberos?, tls?), so I won’t touch that matter. Object identification But this topic has something to write about. Identification For most actions object identification is done by IO data. For example getting post by it’s identificator: SELECT * FROM posts WHERE id=&amp;post_id. It’s important to note that identification is done not for authorization object (because there’s no explicit authorization object), but for system object. And authorization object is then made from system objects. Authorization object substitution We’ll look at creating object as an example for substitution, though this approach is universal. Creating object has one problem: new object is not system object () yet, but only some data to create one, so it’s not in predicate domain. In that case a set (or subset) which would be changed can be used as authorization object. Let’s look at three cases. Empty set substitution Sometimes it’s impossible to identify authorization object. In such case whole system objects set () can represent authorization object, because that set would be expanded (or altered) by some action. But some of such actions don’t depend on (only on subject and action), so can be substituted with empty set. Sometimes I call such cases “null substitution”. Example: adding post. User can add post or can not, and it doen’t depend on other posts or even any other system object. Subset substitution “Adding post” example can be described also for posts set as authorization object (because that set would be expanded). So will represent authorization object. Owner substitution Let’s have a look at “adding comment to post”. In such case exact post comments set will be an authorization object. But it’s more convenient to substitute that set with post itself. Actions on groups of objects One may have to operate on multiple objects at the same time. Obviously, conjunction of every action will answer the question of “can?”: . Action mapping Generally action mapping depends on input-output system used. But we can have a look at system objects to actions relation. For actions “add comment to post #2”, “modify post #3”, “print my posts report”, “drop nuclear bomb at Moscow” there’re two approaches. “Wide” actions With that approach actions would be “add”, “modify”, “print” and “drop”. Therefore system object classes would be derived at identification or supplied as action payload. Wide actions have two types of identificators: for specific system objects and for system object subsets (also might be called system object classes). An example of such object class is “Posts”. “Narrow” actions “Narrow” actions might be described as “add comment to post”, “modify post”, “print my posts report” and “send a nuclear bomb”. Obvoiusly, unlike “wide” actions these already include object class identifier, thus no need to specify it with any identificators. “Wide” vs “narrow” choice Despite being distinguished in this article actions can be “wide” and “narrow” at the same time, specifying condition both within it’s definition and identification data. Now to the real world So, let’s talk about typical MVC applications As ex-RoR and currently Elixir/Phoenix developer I’ll describe things assuming rack or plug being used. Usually it looks like this: Where’s authorization object This was the first problem I encountered, when I was building real-world authorization. Most libraries and vendor solutions use this predicate instead of this . This is used with lots of narrow actions and excluding authorization object from predicate domain. Obviously, this approach has now way on object-based restraining. For example: “Non-administrators are not allowed to delete other’s posts”. No authorization object at all There is a way to build systems without authorization object (but with authorization): moving authorization logic to business logic. For previous example: DELETE FROM posts WHERE author_id=&amp;current_user_id AND id=&amp;post_id to delete only owned posts. And then you make separate action for administrators to do whatever they want. There’re two problems with that approach: Actions are very “narrow” so that subject and action alone are enough for proper restriction. Authorization is partially implemented within business logic. While first problem is usually ok (but still resolves to bulky interfaces), second one makes things really bad. Moving restricions from authorization to business logic we separate a single business rule to separate definitions. So, engineer might waste a lot of time looking for proper definition to fix or change something regarding certain business rule. Bonus is that user get 404 error instead of 403. Which is not that much of a problem usually. Somehow getting authorization object It looks like a simple thing on this diagram: But in real world select should be done before getting to controller. With modular request processing system it’s easy to do so: just put some code before controller and authorization module to preload data and possibly use this data later in controller: defmodule App.PostController do use App, :controller plug( App.Plugs.PreloadObject, [function: &amp;__MODULE__.preload_post/2, as: :post] when action in [:show, :update, :delete] ) plug(App.Plugs.Authorization, for: :post) # ... def preload_post(_conn, %{&quot;id&quot; =&gt; id}), do: Posts.get!(id) In this scenario App.Plugs.PreloadObject uses provided preloading function and puts authorization object into conn, then App.Plugs.Authorization uses this object to perform authorization check. So here’re some pros for this approach It’s possible to fully define predicate . 404 and 403 errors are distinguished. But here’re cons: Controller is not the only data manipulation request handler! In case we need to change something about select for controller we’ll have to change it not in the controller. Obtaining authorization object for every request is not a good idea for systems with high load. Despite going for this specifically there’re scenarios where only “subpredicate” could be used without unnecessary data loading. Applying predicate before authorization object identification In theory it’s possible to make two-step authorization for highload system: predicate could be reduced to , but It results in writing two predicates instead of one. In real world it would be predicates instead of . instead of ). I’we never done that myself, so I’m not sure of all caveats of this approach. Action identification Problem is, action identification is done multiple times. First, external action is mapped into internal action at controller level, then controller maps internal action into one (or more) business logic actions, which then map these into lower level actions. So we have to choose, which action level should be used for authorization. Usually authorization libraries (like some for Rails) insist on authorizing business logic. I think that actions that are most close to user-facing IO (controller actions) should be authorized: Controller-level mapping allows for widest business logic and storage level actions, which reduces code duplication and makes it easier to operate with higher-level abstractions. Controller actions could be very “narrow” (specific) to build as small interface as possible (which reduces interface entropy). Authorization won’t break if controller action is mapped into multiple business-logic level operations. Reverse authorization This is more of a hack, than a proper solution, but I had to do it. Sometimes you may need not only to perform authorization, but “reverse authorization” — get a list of available actions instead of authorizing already identified acion. I developed this approach: take all actions and apply predicate to all of them with current subject and object. It worked. But problem is that sometimes button should be disabled not only by authorization rules, but by logic (i.e. action doesn’t make sense for that exact object). There’re two ways: Create logically impossible actions predicate and conjunct it with authorization predicate. Add app logic constraints to authorization predicate. Shame on me, I went with the last. And it’s really bad ‘cause of two reasons: Authorization and logic rules are not the same so it makes sense to separate em. Authorization predicate grows at conditions for every authorization condition: . Conclusion Authorization for simple application is, well, simple. Problems are in choosing approach, not in theoritical volume. Despite being a simple matter many still implement MVC-application authorization intuitivly, which leads to fragile and “stiff”, sometimes even “incorrect” design." />
+<meta property="og:description" content="Introduction Some time ago me and colleagues at work argued over authorization. And I came up with some theory around the subject at that discussion. Plus I had to implement authorization myself later, and I have now both theoretical and practical background for authorization which I decided to share. I strongly recommend to read about authorization in general before reading this article. I haven’t read any books on authorization. But if you are to read one — go ahead, it’d be better than reading my blog post. Defining the basics Let’s define what base entities are used for authorization and what “authorization” is. System Either an entire system (broad) or specific authorization module (narrow). IO In case of MVC applications controller and view layers form IO of an application. Subject Action performer. External subject is an actual actor (mostly human beings). Internal subject is system-level object that represents external subject. Usually it’s a user record. The process of mapping external object into internal object is done by either identification or authentication, so I’m not going to discuss it in this article and assume, that we already somehow mapped one into another and operate on internal subject. I’ll denote subject as s (). Action Subject’s intention towards system. Typical web action is one of CRUD methods (but that’s just an example — there’re many more). Like printing a document. Or dropping nuclear bombs. I’ll denote subject as a (). Likewise subject action is mapped from external to internal. Usually by application router. Object Subject’s action target. Example: user wants to delete his comment. In this example comment is an object. In this article object means authorization object. Authorization object does not equal system object and it (authorization object) may be a single system object as well as many system objects. Nuclear bomb example: if user wants to send it to Moscow authorization object may consist of just the bomb, just Moscow or even both. So I’ll define authorization object as a set of system objects, so it (authorization object) naturally is a subset of all system objects: Likewise subjects we’re only going to use internal objects for this article Authorization rules (policies) Authorization policy or rules is a predicate that tells if subject is allowed to perform action towards object. It’s obvious that such predicate domain is a cartesian product of subjects, actions and objects (). Black and white lists This is plain subject, but I’ll discuss it anyway. Rules can be defined in two ways: “allow all but rules” or “deny all but rules”. Set of rules that allow nothing but specified is called white list. Set of rules that allow anything but specified is called black list. “Allow anything” is considered a bad practice usually, ‘cause missing rules result in excess access (rather then insufficient access for white list). Closed world assumption for authorization rules Closed world assumption applied to authorization rules can be described as: “If predicate is not explicitly defined for subject , action and object it is implicitly defined as false”. Applying such assumption allows us to define only truth-resolving cases omitting all false cases. To avoid ambiguity either white or black list should be used, but not both. Otherwise CWA can’t be applied and both “true” and “false” cases should be explicitly defined. Which leads to redundancy. Not very good. Splitting predicate definition Defining one massive rule for everything is not that convenient (just imagine that huge if statement). So authorization predicate is usually splitted into smaller predicates combined with disjunction: . Grouping objects As system objects almost always can be changed building rules for every is nearly impossible. In such case (again, almost always) authorization predicate is defined with rules on subsets of . It makes sense use non-intersecting , thus every lesser predicate will exclusivly define each case: . Whole process Subject identification As noted above subject mapping is done by authenticaiton or identification. Both processes are well described in many books and articles, tons of technologies are developed (kerberos?, tls?), so I won’t touch that matter. Object identification But this topic has something to write about. Identification For most actions object identification is done by IO data. For example getting post by it’s identificator: SELECT * FROM posts WHERE id=&amp;post_id. It’s important to note that identification is done not for authorization object (because there’s no explicit authorization object), but for system object. And authorization object is then made from system objects. Authorization object substitution We’ll look at creating object as an example for substitution, though this approach is universal. Creating object has one problem: new object is not system object () yet, but only some data to create one, so it’s not in predicate domain. In that case a set (or subset) which would be changed can be used as authorization object. Let’s look at three cases. Empty set substitution Sometimes it’s impossible to identify authorization object. In such case whole system objects set () can represent authorization object, because that set would be expanded (or altered) by some action. But some of such actions don’t depend on (only on subject and action), so can be substituted with empty set. Sometimes I call such cases “null substitution”. Example: adding post. User can add post or can not, and it doen’t depend on other posts or even any other system object. Subset substitution “Adding post” example can be described also for posts set as authorization object (because that set would be expanded). So will represent authorization object. Owner substitution Let’s have a look at “adding comment to post”. In such case exact post comments set will be an authorization object. But it’s more convenient to substitute that set with post itself. Actions on groups of objects One may have to operate on multiple objects at the same time. Obviously, conjunction of every action will answer the question of “can?”: . Action mapping Generally action mapping depends on input-output system used. But we can have a look at system objects to actions relation. For actions “add comment to post #2”, “modify post #3”, “print my posts report”, “drop nuclear bomb at Moscow” there’re two approaches. “Wide” actions With that approach actions would be “add”, “modify”, “print” and “drop”. Therefore system object classes would be derived at identification or supplied as action payload. Wide actions have two types of identificators: for specific system objects and for system object subsets (also might be called system object classes). An example of such object class is “Posts”. “Narrow” actions “Narrow” actions might be described as “add comment to post”, “modify post”, “print my posts report” and “send a nuclear bomb”. Obvoiusly, unlike “wide” actions these already include object class identifier, thus no need to specify it with any identificators. “Wide” vs “narrow” choice Despite being distinguished in this article actions can be “wide” and “narrow” at the same time, specifying condition both within it’s definition and identification data. Now to the real world So, let’s talk about typical MVC applications As ex-RoR and currently Elixir/Phoenix developer I’ll describe things assuming rack or plug being used. Usually it looks like this: Where’s authorization object This was the first problem I encountered, when I was building real-world authorization. Most libraries and vendor solutions use this predicate instead of this . This is used with lots of narrow actions and excluding authorization object from predicate domain. Obviously, this approach has now way on object-based restraining. For example: “Non-administrators are not allowed to delete other’s posts”. No authorization object at all There is a way to build systems without authorization object (but with authorization): moving authorization logic to business logic. For previous example: DELETE FROM posts WHERE author_id=&amp;current_user_id AND id=&amp;post_id to delete only owned posts. And then you make separate action for administrators to do whatever they want. There’re two problems with that approach: Actions are very “narrow” so that subject and action alone are enough for proper restriction. Authorization is partially implemented within business logic. While first problem is usually ok (but still resolves to bulky interfaces), second one makes things really bad. Moving restricions from authorization to business logic we separate a single business rule to separate definitions. So, engineer might waste a lot of time looking for proper definition to fix or change something regarding certain business rule. Bonus is that user get 404 error instead of 403. Which is not that much of a problem usually. Somehow getting authorization object It looks like a simple thing on this diagram: But in real world select should be done before getting to controller. With modular request processing system it’s easy to do so: just put some code before controller and authorization module to preload data and possibly use this data later in controller: defmodule App.PostController do use App, :controller plug( App.Plugs.PreloadObject, [function: &amp;__MODULE__.preload_post/2, as: :post] when action in [:show, :update, :delete] ) plug(App.Plugs.Authorization, for: :post) # ... def preload_post(_conn, %{&quot;id&quot; =&gt; id}), do: Posts.get!(id) In this scenario App.Plugs.PreloadObject uses provided preloading function and puts authorization object into conn, then App.Plugs.Authorization uses this object to perform authorization check. So here’re some pros for this approach It’s possible to fully define predicate . 404 and 403 errors are distinguished. But here’re cons: Controller is not the only data manipulation request handler! In case we need to change something about select for controller we’ll have to change it not in the controller. Obtaining authorization object for every request is not a good idea for systems with high load. Despite going for this specifically there’re scenarios where only “subpredicate” could be used without unnecessary data loading. Applying predicate before authorization object identification In theory it’s possible to make two-step authorization for highload system: predicate could be reduced to , but It results in writing two predicates instead of one. In real world it would be predicates instead of . instead of ). I’we never done that myself, so I’m not sure of all caveats of this approach. Action identification Problem is, action identification is done multiple times. First, external action is mapped into internal action at controller level, then controller maps internal action into one (or more) business logic actions, which then map these into lower level actions. So we have to choose, which action level should be used for authorization. Usually authorization libraries (like some for Rails) insist on authorizing business logic. I think that actions that are most close to user-facing IO (controller actions) should be authorized: Controller-level mapping allows for widest business logic and storage level actions, which reduces code duplication and makes it easier to operate with higher-level abstractions. Controller actions could be very “narrow” (specific) to build as small interface as possible (which reduces interface entropy). Authorization won’t break if controller action is mapped into multiple business-logic level operations. Reverse authorization This is more of a hack, than a proper solution, but I had to do it. Sometimes you may need not only to perform authorization, but “reverse authorization” — get a list of available actions instead of authorizing already identified acion. I developed this approach: take all actions and apply predicate to all of them with current subject and object. It worked. But problem is that sometimes button should be disabled not only by authorization rules, but by logic (i.e. action doesn’t make sense for that exact object). There’re two ways: Create logically impossible actions predicate and conjunct it with authorization predicate. Add app logic constraints to authorization predicate. Shame on me, I went with the last. And it’s really bad ‘cause of two reasons: Authorization and logic rules are not the same so it makes sense to separate em. Authorization predicate grows at conditions for every authorization condition: . Conclusion Authorization for simple application is, well, simple. Problems are in choosing approach, not in theoritical volume. Despite being a simple matter many still implement MVC-application authorization intuitivly, which leads to fragile and “stiff”, sometimes even “incorrect” design." />
+<link rel="canonical" href="http://0.0.0.0:4000/en/programming/2019/07/17/MVC-authorization.html" />
+<meta property="og:url" content="http://0.0.0.0:4000/en/programming/2019/07/17/MVC-authorization.html" />
+<meta property="og:site_name" content="ivalentinee" />
+<meta property="og:type" content="article" />
+<meta property="article:published_time" content="2019-07-17T00:00:00+00:00" />
+<script type="application/ld+json">
+{"mainEntityOfPage":{"@type":"WebPage","@id":"http://0.0.0.0:4000/en/programming/2019/07/17/MVC-authorization.html"},"description":"Introduction Some time ago me and colleagues at work argued over authorization. And I came up with some theory around the subject at that discussion. Plus I had to implement authorization myself later, and I have now both theoretical and practical background for authorization which I decided to share. I strongly recommend to read about authorization in general before reading this article. I haven’t read any books on authorization. But if you are to read one — go ahead, it’d be better than reading my blog post. Defining the basics Let’s define what base entities are used for authorization and what “authorization” is. System Either an entire system (broad) or specific authorization module (narrow). IO In case of MVC applications controller and view layers form IO of an application. Subject Action performer. External subject is an actual actor (mostly human beings). Internal subject is system-level object that represents external subject. Usually it’s a user record. The process of mapping external object into internal object is done by either identification or authentication, so I’m not going to discuss it in this article and assume, that we already somehow mapped one into another and operate on internal subject. I’ll denote subject as s (). Action Subject’s intention towards system. Typical web action is one of CRUD methods (but that’s just an example — there’re many more). Like printing a document. Or dropping nuclear bombs. I’ll denote subject as a (). Likewise subject action is mapped from external to internal. Usually by application router. Object Subject’s action target. Example: user wants to delete his comment. In this example comment is an object. In this article object means authorization object. Authorization object does not equal system object and it (authorization object) may be a single system object as well as many system objects. Nuclear bomb example: if user wants to send it to Moscow authorization object may consist of just the bomb, just Moscow or even both. So I’ll define authorization object as a set of system objects, so it (authorization object) naturally is a subset of all system objects: Likewise subjects we’re only going to use internal objects for this article Authorization rules (policies) Authorization policy or rules is a predicate that tells if subject is allowed to perform action towards object. It’s obvious that such predicate domain is a cartesian product of subjects, actions and objects (). Black and white lists This is plain subject, but I’ll discuss it anyway. Rules can be defined in two ways: “allow all but rules” or “deny all but rules”. Set of rules that allow nothing but specified is called white list. Set of rules that allow anything but specified is called black list. “Allow anything” is considered a bad practice usually, ‘cause missing rules result in excess access (rather then insufficient access for white list). Closed world assumption for authorization rules Closed world assumption applied to authorization rules can be described as: “If predicate is not explicitly defined for subject , action and object it is implicitly defined as false”. Applying such assumption allows us to define only truth-resolving cases omitting all false cases. To avoid ambiguity either white or black list should be used, but not both. Otherwise CWA can’t be applied and both “true” and “false” cases should be explicitly defined. Which leads to redundancy. Not very good. Splitting predicate definition Defining one massive rule for everything is not that convenient (just imagine that huge if statement). So authorization predicate is usually splitted into smaller predicates combined with disjunction: . Grouping objects As system objects almost always can be changed building rules for every is nearly impossible. In such case (again, almost always) authorization predicate is defined with rules on subsets of . It makes sense use non-intersecting , thus every lesser predicate will exclusivly define each case: . Whole process Subject identification As noted above subject mapping is done by authenticaiton or identification. Both processes are well described in many books and articles, tons of technologies are developed (kerberos?, tls?), so I won’t touch that matter. Object identification But this topic has something to write about. Identification For most actions object identification is done by IO data. For example getting post by it’s identificator: SELECT * FROM posts WHERE id=&amp;post_id. It’s important to note that identification is done not for authorization object (because there’s no explicit authorization object), but for system object. And authorization object is then made from system objects. Authorization object substitution We’ll look at creating object as an example for substitution, though this approach is universal. Creating object has one problem: new object is not system object () yet, but only some data to create one, so it’s not in predicate domain. In that case a set (or subset) which would be changed can be used as authorization object. Let’s look at three cases. Empty set substitution Sometimes it’s impossible to identify authorization object. In such case whole system objects set () can represent authorization object, because that set would be expanded (or altered) by some action. But some of such actions don’t depend on (only on subject and action), so can be substituted with empty set. Sometimes I call such cases “null substitution”. Example: adding post. User can add post or can not, and it doen’t depend on other posts or even any other system object. Subset substitution “Adding post” example can be described also for posts set as authorization object (because that set would be expanded). So will represent authorization object. Owner substitution Let’s have a look at “adding comment to post”. In such case exact post comments set will be an authorization object. But it’s more convenient to substitute that set with post itself. Actions on groups of objects One may have to operate on multiple objects at the same time. Obviously, conjunction of every action will answer the question of “can?”: . Action mapping Generally action mapping depends on input-output system used. But we can have a look at system objects to actions relation. For actions “add comment to post #2”, “modify post #3”, “print my posts report”, “drop nuclear bomb at Moscow” there’re two approaches. “Wide” actions With that approach actions would be “add”, “modify”, “print” and “drop”. Therefore system object classes would be derived at identification or supplied as action payload. Wide actions have two types of identificators: for specific system objects and for system object subsets (also might be called system object classes). An example of such object class is “Posts”. “Narrow” actions “Narrow” actions might be described as “add comment to post”, “modify post”, “print my posts report” and “send a nuclear bomb”. Obvoiusly, unlike “wide” actions these already include object class identifier, thus no need to specify it with any identificators. “Wide” vs “narrow” choice Despite being distinguished in this article actions can be “wide” and “narrow” at the same time, specifying condition both within it’s definition and identification data. Now to the real world So, let’s talk about typical MVC applications As ex-RoR and currently Elixir/Phoenix developer I’ll describe things assuming rack or plug being used. Usually it looks like this: Where’s authorization object This was the first problem I encountered, when I was building real-world authorization. Most libraries and vendor solutions use this predicate instead of this . This is used with lots of narrow actions and excluding authorization object from predicate domain. Obviously, this approach has now way on object-based restraining. For example: “Non-administrators are not allowed to delete other’s posts”. No authorization object at all There is a way to build systems without authorization object (but with authorization): moving authorization logic to business logic. For previous example: DELETE FROM posts WHERE author_id=&amp;current_user_id AND id=&amp;post_id to delete only owned posts. And then you make separate action for administrators to do whatever they want. There’re two problems with that approach: Actions are very “narrow” so that subject and action alone are enough for proper restriction. Authorization is partially implemented within business logic. While first problem is usually ok (but still resolves to bulky interfaces), second one makes things really bad. Moving restricions from authorization to business logic we separate a single business rule to separate definitions. So, engineer might waste a lot of time looking for proper definition to fix or change something regarding certain business rule. Bonus is that user get 404 error instead of 403. Which is not that much of a problem usually. Somehow getting authorization object It looks like a simple thing on this diagram: But in real world select should be done before getting to controller. With modular request processing system it’s easy to do so: just put some code before controller and authorization module to preload data and possibly use this data later in controller: defmodule App.PostController do use App, :controller plug( App.Plugs.PreloadObject, [function: &amp;__MODULE__.preload_post/2, as: :post] when action in [:show, :update, :delete] ) plug(App.Plugs.Authorization, for: :post) # ... def preload_post(_conn, %{&quot;id&quot; =&gt; id}), do: Posts.get!(id) In this scenario App.Plugs.PreloadObject uses provided preloading function and puts authorization object into conn, then App.Plugs.Authorization uses this object to perform authorization check. So here’re some pros for this approach It’s possible to fully define predicate . 404 and 403 errors are distinguished. But here’re cons: Controller is not the only data manipulation request handler! In case we need to change something about select for controller we’ll have to change it not in the controller. Obtaining authorization object for every request is not a good idea for systems with high load. Despite going for this specifically there’re scenarios where only “subpredicate” could be used without unnecessary data loading. Applying predicate before authorization object identification In theory it’s possible to make two-step authorization for highload system: predicate could be reduced to , but It results in writing two predicates instead of one. In real world it would be predicates instead of . instead of ). I’we never done that myself, so I’m not sure of all caveats of this approach. Action identification Problem is, action identification is done multiple times. First, external action is mapped into internal action at controller level, then controller maps internal action into one (or more) business logic actions, which then map these into lower level actions. So we have to choose, which action level should be used for authorization. Usually authorization libraries (like some for Rails) insist on authorizing business logic. I think that actions that are most close to user-facing IO (controller actions) should be authorized: Controller-level mapping allows for widest business logic and storage level actions, which reduces code duplication and makes it easier to operate with higher-level abstractions. Controller actions could be very “narrow” (specific) to build as small interface as possible (which reduces interface entropy). Authorization won’t break if controller action is mapped into multiple business-logic level operations. Reverse authorization This is more of a hack, than a proper solution, but I had to do it. Sometimes you may need not only to perform authorization, but “reverse authorization” — get a list of available actions instead of authorizing already identified acion. I developed this approach: take all actions and apply predicate to all of them with current subject and object. It worked. But problem is that sometimes button should be disabled not only by authorization rules, but by logic (i.e. action doesn’t make sense for that exact object). There’re two ways: Create logically impossible actions predicate and conjunct it with authorization predicate. Add app logic constraints to authorization predicate. Shame on me, I went with the last. And it’s really bad ‘cause of two reasons: Authorization and logic rules are not the same so it makes sense to separate em. Authorization predicate grows at conditions for every authorization condition: . Conclusion Authorization for simple application is, well, simple. Problems are in choosing approach, not in theoritical volume. Despite being a simple matter many still implement MVC-application authorization intuitivly, which leads to fragile and “stiff”, sometimes even “incorrect” design.","@type":"BlogPosting","url":"http://0.0.0.0:4000/en/programming/2019/07/17/MVC-authorization.html","headline":"MVC authorization","dateModified":"2019-07-17T00:00:00+00:00","datePublished":"2019-07-17T00:00:00+00:00","@context":"http://schema.org"}</script>
+<!-- End Jekyll SEO tag -->
+<link rel="stylesheet" href="/assets/main.css"><link type="application/atom+xml" rel="alternate" href="http://0.0.0.0:4000/feed.xml" title="ivalentinee" /></head>
+<body><header class="site-header" role="banner">
+
+  <div class="wrapper">
+    
+    
+    <a class="site-title" href="/en/">ivalentinee</a>
+
+    
+      <nav class="site-nav">
+        <input type="checkbox" id="nav-trigger" class="nav-trigger" />
+        <label for="nav-trigger">
+          <span class="menu-icon">
+            <svg viewBox="0 0 18 15" width="18px" height="15px">
+              <path fill="#424242" d="M18,1.484c0,0.82-0.665,1.484-1.484,1.484H1.484C0.665,2.969,0,2.304,0,1.484l0,0C0,0.665,0.665,0,1.484,0 h15.031C17.335,0,18,0.665,18,1.484L18,1.484z"/>
+              <path fill="#424242" d="M18,7.516C18,8.335,17.335,9,16.516,9H1.484C0.665,9,0,8.335,0,7.516l0,0c0-0.82,0.665-1.484,1.484-1.484 h15.031C17.335,6.031,18,6.696,18,7.516L18,7.516z"/>
+              <path fill="#424242" d="M18,13.516C18,14.335,17.335,15,16.516,15H1.484C0.665,15,0,14.335,0,13.516l0,0 c0-0.82,0.665-1.484,1.484-1.484h15.031C17.335,12.031,18,12.696,18,13.516L18,13.516z"/>
+            </svg>
+          </span>
+        </label>
+
+        <div class="trigger">
+          
+            
+            
+              
+                <a class="page-link" href="/en/about/">About</a>
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+          
+            
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+              
+            
+          
+            
+            
+          
+        </div>
+      </nav>
+    
+  </div>
+</header>
+<main class="page-content" aria-label="Content">
+      <div class="wrapper">
+        <article class="post" itemscope itemtype="http://schema.org/BlogPosting">
+
+  <header class="post-header">
+    <h1 class="post-title" itemprop="name headline">MVC authorization</h1>
+    <p class="post-meta">
+      <time datetime="2019-07-17T00:00:00+00:00" itemprop="datePublished">
+        
+        Jul 17, 2019
+      </time>
+      </p>
+  </header>
+
+          <div class="language-selector">
+          <span class="language-selector-link">English</span><span class="language-selector-separator">|</span><a href="/ru/programming/2019/05/04/MVC-authorization.html" class="language-selector-link">Русский</a>
+        </div>
+
+
+  <div class="post-content" itemprop="articleBody">
+    <h2 id="introduction">Introduction</h2>
+
+<p>Some time ago me and colleagues at work argued over authorization. And I came up with some theory around the subject at that discussion. Plus I had to implement authorization myself later, and I have now both theoretical and practical background for authorization which I decided to share.</p>
+
+<p>I strongly recommend to read about <a href="/ru/programming/2018/06/26/authorization-authentication-and-identification.html">authorization in general</a> before reading this article.</p>
+
+<p>I haven’t read any books on authorization. But if you are to read one — go ahead, it’d be better than reading my blog post.</p>
+
+<h2 id="defining-the-basics">Defining the basics</h2>
+<p>Let’s define what base entities are used for authorization and what “authorization” is.</p>
+
+<h3 id="system">System</h3>
+<p>Either an entire system (broad) or specific authorization module (narrow).</p>
+
+<h4 id="io">IO</h4>
+<p>In case of MVC applications controller and view layers form IO of an application.</p>
+
+<h3 id="subject">Subject</h3>
+<p>Action performer.</p>
+
+<p><strong>External subject</strong> is an actual actor (mostly human beings).</p>
+
+<p><strong>Internal subject</strong> is system-level object that represents <strong>external subject</strong>. Usually it’s a user record.</p>
+
+<p>The process of mapping <strong>external object</strong> into <strong>internal object</strong> is done by either identification or authentication, so I’m not going to discuss it in this article and assume, that we already somehow mapped one into another and operate on <strong>internal subject</strong>.</p>
+
+<p>I’ll denote <strong>subject</strong> as <strong>s</strong> (<script type="math/tex">s ∈ S</script>).</p>
+
+<h3 id="action">Action</h3>
+<p>Subject’s intention towards system. Typical web action is one of <a href="https://ru.wikipedia.org/wiki/CRUD">CRUD methods</a> (but that’s just an example — there’re many more). Like printing a document. Or dropping nuclear bombs.</p>
+
+<p>I’ll denote <strong>subject</strong> as <strong>a</strong> (<script type="math/tex">a ∈ A</script>).</p>
+
+<p>Likewise subject action is mapped from external to internal. Usually by application router.</p>
+
+<h3 id="object">Object</h3>
+<p><strong>Subject’s</strong> <strong>action</strong> target. Example: user wants to delete his comment. In this example comment is an <strong>object</strong>.</p>
+
+<p>In this article <strong>object</strong> means <strong>authorization object</strong>. <strong>Authorization object</strong> does not equal <strong>system object</strong> and it (<strong>authorization object</strong>) may be a single <strong>system object</strong> as well as many <strong>system objects</strong>. Nuclear bomb example: if user wants to send it to Moscow <strong>authorization object</strong> may consist of just the bomb, just Moscow or even both.</p>
+
+<p>So I’ll define <strong>authorization object</strong> as a set of <strong>system objects</strong>, so it (authorization object) naturally is a subset of all <strong>system objects</strong>:
+<script type="math/tex">O = \{o | o ⊆ SO\}</script></p>
+
+<p>Likewise subjects we’re only going to use <strong>internal objects</strong> for this article</p>
+
+<h3 id="authorization-rules-policies">Authorization rules (policies)</h3>
+<p><strong>Authorization policy</strong> or <strong>rules</strong> is a predicate <script type="math/tex">p</script> that tells if <strong>subject</strong> is allowed to perform <strong>action</strong> towards <strong>object</strong>.</p>
+
+<p>It’s obvious that such predicate domain is a cartesian product of <strong>subjects</strong>, <strong>actions</strong> and <strong>objects</strong> (<script type="math/tex">D_p = S × A × O</script>).</p>
+
+<h4 id="black-and-white-lists">Black and white lists</h4>
+<p>This is plain subject, but I’ll discuss it anyway.</p>
+
+<p>Rules can be defined in two ways: “allow all but <em>rules</em>” or “deny all but <em>rules</em>”.<br />
+Set of rules that allow nothing but specified is called white list.<br />
+Set of rules that allow anything but specified is called black list.</p>
+
+<p>“Allow anything” is considered a bad practice usually, ‘cause missing rules result in excess access (rather then insufficient access for white list).</p>
+
+<h4 id="closed-world-assumption-for-authorization-rules">Closed world assumption for authorization rules</h4>
+<p><a href="https://en.wikipedia.org/wiki/Closed-world_assumption">Closed world assumption</a> applied to authorization rules can be described as: “If predicate <script type="math/tex">p</script> is not explicitly defined for subject <script type="math/tex">s_x ∈ S</script>, action <script type="math/tex">a_y ∈ A</script> and object <script type="math/tex">o_z ∈ O</script> it is implicitly defined as false”. Applying such assumption allows us to define only truth-resolving cases omitting all false cases.</p>
+
+<p>To avoid ambiguity either white or black list should be used, but not both. Otherwise CWA can’t be applied and both “true” and “false” cases should be explicitly defined. Which leads to redundancy. Not very good.</p>
+
+<h4 id="splitting-predicate-definition">Splitting predicate definition</h4>
+
+<p>Defining one massive rule for everything is not that convenient (just imagine that huge <code class="highlighter-rouge">if</code> statement). So authorization predicate is usually splitted into smaller predicates combined with disjunction:<br />
+<script type="math/tex">p := \displaystyle\bigvee_{i=1}^{n} p_i</script>.</p>
+
+<h4 id="grouping-objects">Grouping objects</h4>
+<p>As system objects almost always can be changed building rules for every <script type="math/tex">\{s, a, o\}</script> is nearly impossible. In such case (again, almost always) authorization predicate is defined with rules on subsets of <script type="math/tex">D_p</script>.</p>
+
+<p>It makes sense use non-intersecting <script type="math/tex">D_{pi}</script>, thus every lesser predicate <script type="math/tex">P_i</script> will exclusivly define each case: <script type="math/tex">p(D_p) := \displaystyle\bigvee_{i=1}^{n} p_i(D_{pi}), D_{pi} ⊆ D_p, i ≠ j, D_{pi} ⊄ D_{pj}</script>.</p>
+
+<h2 id="whole-process">Whole process</h2>
+<p><img src="/assets/img/posts/2019-05-04-MVC-authorization/en/Generic authorization flow.png" alt="Authorized action diagram" /></p>
+
+<h3 id="subject-identification">Subject identification</h3>
+<p>As noted above subject mapping is done by <a href="/ru/programming/2018/06/26/authorization-authentication-and-identification.html">authenticaiton or identification</a>. Both processes are well described in many books and articles, tons of technologies are developed (<a href="https://ru.wikipedia.org/wiki/Kerberos">kerberos?</a>, <a href="https://en.wikipedia.org/wiki/Transport_Layer_Security#Client-authenticated_TLS_handshake">tls?</a>), so I won’t touch that matter.</p>
+
+<h3 id="object-identification">Object identification</h3>
+<p>But this topic has something to write about.</p>
+
+<h4 id="identification">Identification</h4>
+<p>For most actions object identification is done by IO data. For example getting post by it’s identificator: <code class="highlighter-rouge">SELECT * FROM posts WHERE id=&amp;post_id</code>.</p>
+
+<p>It’s important to note that identification is done not for <strong>authorization object</strong> (because there’s no explicit authorization object), but for <strong>system object</strong>. And <strong>authorization object</strong> is then made from <strong>system objects</strong>.</p>
+
+<h4 id="authorization-object-substitution">Authorization object substitution</h4>
+<p>We’ll look at creating object as an example for substitution, though this approach is universal.</p>
+
+<p>Creating object has one problem: new object is not <strong>system object</strong> (<script type="math/tex">so_{new} ∉ SO</script>) yet, but only some data to create one, so it’s not in predicate domain.</p>
+
+<p>In that case a set (or subset) which would be changed can be used as <strong>authorization object</strong>.</p>
+
+<p>Let’s look at three cases.</p>
+
+<ol>
+  <li>Empty set substitution
+Sometimes it’s impossible to identify authorization object. In such case whole <strong>system objects</strong> set (<script type="math/tex">SO</script>) can represent <strong>authorization object</strong>, because that set would be expanded (or altered) by some action. But some of such actions don’t depend on <script type="math/tex">SO</script> (only on subject and action), so <script type="math/tex">SO</script> can be substituted with <strong>empty set</strong>.<br />
+Sometimes I call such cases “null substitution”.<br />
+Example: adding post. User can add post or can not, and it doen’t depend on other posts or even any other system object.</li>
+  <li>Subset substitution
+“Adding post” example can be described also for <em>posts set</em> as <strong>authorization object</strong> (because that set would be expanded). So <script type="math/tex">o = Posts, post ∈ Posts ⊆ SO</script> will represent <strong>authorization object</strong>.</li>
+  <li>Owner substitution
+Let’s have a look at “adding comment to post”. In such case <em>exact post comments set</em> will be an <strong>authorization object</strong>. But it’s more convenient to substitute that <em>set</em> with <em>post</em> itself.</li>
+</ol>
+
+<h4 id="actions-on-groups-of-objects">Actions on groups of objects</h4>
+<p>One may have to operate on multiple objects at the same time. Obviously, conjunction of every action will answer the question of “can?”:
+<script type="math/tex">p_{group} = \displaystyle\bigwedge_{i=1}^k p_i</script>.</p>
+
+<h3 id="action-mapping">Action mapping</h3>
+<p>Generally action mapping depends on input-output system used. But we can have a look at <strong>system objects</strong> to <strong>actions</strong> relation.</p>
+
+<p>For actions “add comment to post #2”, “modify post #3”, “print my posts report”, “drop nuclear bomb at Moscow” there’re two approaches.</p>
+
+<h4 id="wide-actions">“Wide” actions</h4>
+<p>With that approach actions would be “add”, “modify”, “print” and “drop”. Therefore <strong>system object</strong> classes would be derived at identification or supplied as action payload.</p>
+
+<p>Wide actions have two types of identificators: for specific <strong>system objects</strong> and for <strong>system object subsets</strong> (also might be called <strong>system object classes</strong>). An example of such object class is “Posts”.</p>
+
+<h4 id="narrow-actions">“Narrow” actions</h4>
+<p>“Narrow” actions might be described as “add comment to post”, “modify post”, “print my posts report” and “send a nuclear bomb”. Obvoiusly, unlike “wide” actions these already include object class identifier, thus no need to specify it with any identificators.</p>
+
+<h4 id="wide-vs-narrow-choice">“Wide” vs “narrow” choice</h4>
+<p>Despite being distinguished in this article actions can be “wide” and “narrow” at the same time, specifying condition both within it’s definition and identification data.</p>
+
+<h2 id="now-to-the-real-world">Now to the real world</h2>
+<p>So, let’s talk about typical MVC applications</p>
+
+<p>As ex-RoR and currently Elixir/Phoenix developer I’ll describe things assuming <a href="https://github.com/rack/rack">rack</a> or <a href="https://github.com/elixir-plug/plug">plug</a> being used.</p>
+
+<p>Usually it looks like this:</p>
+
+<p><img src="/assets/img/posts/2019-05-04-MVC-authorization/en/MVC authorization.png" alt="Authorized action in MVC application" /></p>
+
+<h3 id="wheres-authorization-object">Where’s authorization object</h3>
+<p>This was the first problem I encountered, when I was building real-world authorization.</p>
+
+<p>Most libraries and vendor solutions use this predicate <script type="math/tex">p(\{s, a\}), \{s, a\} ∈ S×A</script> instead of this <script type="math/tex">p(\{s, a, o\})</script>. This is used with lots of narrow actions and excluding <strong>authorization object</strong> from predicate domain.<br />
+Obviously, this approach has now way on object-based restraining. For example: “Non-administrators are not allowed to delete other’s posts”.</p>
+
+<h4 id="no-authorization-object-at-all">No authorization object at all</h4>
+<p>There is a way to build systems without <strong>authorization object</strong> (but with authorization): moving authorization logic to business logic.</p>
+
+<p>For previous example: <code class="highlighter-rouge">DELETE FROM posts WHERE author_id=&amp;current_user_id AND id=&amp;post_id</code> to delete only owned posts.<br />
+And then you make separate action for administrators to do whatever they want.</p>
+
+<p>There’re two problems with that approach:</p>
+<ol>
+  <li>Actions are very “narrow” so that subject and action alone are enough for proper restriction.</li>
+  <li>Authorization is partially implemented within business logic.</li>
+</ol>
+
+<p>While first problem is usually ok (but still resolves to bulky interfaces), second one makes things really bad.</p>
+
+<p>Moving restricions from authorization to business logic we separate <strong>a single business rule to separate definitions</strong>.<br />
+So, engineer might waste a lot of time looking for proper definition to fix or change something regarding certain business rule.<br />
+Bonus is that user get 404 error instead of 403. Which is not that much of a problem usually.</p>
+
+<h4 id="somehow-getting-authorization-object">Somehow getting authorization object</h4>
+<p>It looks like a simple thing on this diagram:</p>
+
+<p><img src="/assets/img/posts/2019-05-04-MVC-authorization/en/MVC authorization with object.png" alt="MVC Authorization with object" /></p>
+
+<p>But in real world <code class="highlighter-rouge">select</code> should be done before getting to controller.</p>
+
+<p>With modular request processing system it’s easy to do so: just put some code before controller and authorization module to preload data and possibly use this data later in controller:</p>
+<div class="language-elixir highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="k">defmodule</span> <span class="no">App</span><span class="o">.</span><span class="no">PostController</span> <span class="k">do</span>
+  <span class="kn">use</span> <span class="no">App</span><span class="p">,</span> <span class="ss">:controller</span>
+
+  <span class="n">plug</span><span class="p">(</span>
+    <span class="no">App</span><span class="o">.</span><span class="no">Plugs</span><span class="o">.</span><span class="no">PreloadObject</span><span class="p">,</span>
+    <span class="p">[</span><span class="ss">function:</span> <span class="o">&amp;</span><span class="bp">__MODULE__</span><span class="o">.</span><span class="n">preload_post</span><span class="o">/</span><span class="m">2</span><span class="p">,</span> <span class="ss">as:</span> <span class="ss">:post</span><span class="p">]</span>
+    <span class="ow">when</span> <span class="n">action</span> <span class="ow">in</span> <span class="p">[</span><span class="ss">:show</span><span class="p">,</span> <span class="ss">:update</span><span class="p">,</span> <span class="ss">:delete</span><span class="p">]</span>
+  <span class="p">)</span>
+
+  <span class="n">plug</span><span class="p">(</span><span class="no">App</span><span class="o">.</span><span class="no">Plugs</span><span class="o">.</span><span class="no">Authorization</span><span class="p">,</span> <span class="ss">for:</span> <span class="ss">:post</span><span class="p">)</span>
+
+  <span class="c1"># ...</span>
+
+  <span class="k">def</span> <span class="n">preload_post</span><span class="p">(</span><span class="n">_conn</span><span class="p">,</span> <span class="p">%{</span><span class="sd">"</span><span class="s2">id"</span> <span class="o">=&gt;</span> <span class="n">id</span><span class="p">}),</span> <span class="k">do</span><span class="p">:</span> <span class="no">Posts</span><span class="o">.</span><span class="n">get!</span><span class="p">(</span><span class="n">id</span><span class="p">)</span>
+</code></pre></div></div>
+
+<p>In this scenario <code class="highlighter-rouge">App.Plugs.PreloadObject</code> uses provided preloading function and puts authorization object into <code class="highlighter-rouge">conn</code>, then <code class="highlighter-rouge">App.Plugs.Authorization</code> uses this object to perform authorization check.</p>
+
+<p>So here’re some pros for this approach</p>
+<ol>
+  <li>It’s possible to fully define predicate <script type="math/tex">p(\{s, a, o\})</script>.</li>
+  <li>404 and 403 errors are distinguished.</li>
+</ol>
+
+<p>But here’re cons:</p>
+<ol>
+  <li>Controller is not the only data manipulation request handler! In case we need to change something about <code class="highlighter-rouge">select</code> for controller we’ll have to change it <strong>not</strong> in the controller.</li>
+  <li>Obtaining authorization object for every request is not a good idea for systems with high load. Despite going for this specifically there’re scenarios where only <script type="math/tex">p(\{s, a\})</script> “subpredicate” could be used without unnecessary data loading.</li>
+</ol>
+
+<h4 id="applying-predicate-before-authorization-object-identification">Applying predicate before authorization object identification</h4>
+<p>In theory it’s possible to make two-step authorization for highload system: <script type="math/tex">S×A×O</script> predicate could be reduced to <script type="math/tex">S×A</script>, but</p>
+<ol>
+  <li>It results in writing two predicates instead of one. In real world it would be <script type="math/tex">2·n</script> predicates instead of <script type="math/tex">n</script>.<br />
+<script type="math/tex">\displaystyle\bigvee_{i=1}^{n} {p_{i}(\{s, a\}) ∧ p_i(\{s, a, o\})}</script> instead of <script type="math/tex">\displaystyle\bigvee_{i=1}^{n} p_i(\{s, a, o\})</script>).</li>
+  <li>I’we never done that myself, so I’m not sure of all caveats of this approach.</li>
+</ol>
+
+<h3 id="action-identification">Action identification</h3>
+<p>Problem is, action identification is done multiple times. First, external action is mapped into internal action at controller level, then controller maps internal action into one (or more) business logic actions, which then map these into lower level actions.</p>
+
+<p>So we have to choose, which action level should be used for authorization.</p>
+
+<p>Usually authorization libraries (like some for <a href="https://github.com/varvet/pundit">Rails</a>) insist on authorizing business logic.</p>
+
+<p>I think that actions that are most close to user-facing IO (controller actions) should be authorized:</p>
+<ol>
+  <li>Controller-level mapping allows for widest business logic and storage level actions, which reduces code duplication and makes it easier to operate with higher-level abstractions.</li>
+  <li>Controller actions could be very “narrow” (specific) to build as small interface as possible (which reduces interface entropy).</li>
+  <li>Authorization won’t break if controller action is mapped into multiple business-logic level operations.</li>
+</ol>
+
+<h3 id="reverse-authorization">Reverse authorization</h3>
+<p>This is more of a hack, than a proper solution, but I had to do it.</p>
+
+<p>Sometimes you may need not only to perform authorization, but “reverse authorization” — get a list of available actions instead of authorizing already identified acion.</p>
+
+<p>I developed this approach: take all actions and apply predicate to all of them with current subject and object.</p>
+
+<p>It worked. But problem is that sometimes button should be disabled not only by authorization rules, but by logic (i.e. action doesn’t make sense for that exact object).</p>
+
+<p>There’re two ways:</p>
+<ol>
+  <li>Create logically impossible actions predicate and conjunct it with authorization predicate.</li>
+  <li>Add app logic constraints to authorization predicate.</li>
+</ol>
+
+<p>Shame on me, I went with the last. And it’s really bad ‘cause of two reasons:</p>
+<ol>
+  <li>Authorization and logic rules are not the same so it makes sense to separate em.</li>
+  <li>Authorization predicate grows at <script type="math/tex">k</script> conditions for every authorization condition: <script type="math/tex">\displaystyle\bigvee_{i=1}^{n} {\displaystyle\bigvee_{j=1}^{k_i} p_{ij}(\{s, a, o\})}</script>.</li>
+</ol>
+
+<h2 id="conclusion">Conclusion</h2>
+<p>Authorization for simple application is, well, simple. Problems are in choosing approach, not in theoritical volume.</p>
+
+<p>Despite being a simple matter many still implement MVC-application authorization intuitivly, which leads to fragile and “stiff”, sometimes even “incorrect” design.</p>
+
+  </div>
+
+  
+
+  
+  <script type="text/x-mathjax-config">
+MathJax.Hub.Config({
+  tex2jax: {
+    inlineMath: [['$','$'], ['\\(','\\)']],
+    processEscapes: true
+  }
+});
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/2.7.5/MathJax.js?config=TeX-MML-AM_CHTML" async></script>
+
+  
+</article>
+
+      </div>
+    </main><footer class="site-footer h-card">
+  <data class="u-url" href="/"></data>
+
+  <div class="wrapper">
+
+    <h2 class="footer-heading">ivalentinee</h2>
+
+    <div class="footer-col-wrapper">
+      <div class="footer-col footer-col-1">
+        <ul class="contact-list">
+          <li class="p-name">ivalentinee</li><li><a class="u-email" href="mailto:valentine.emperor@gmail.com">valentine.emperor@gmail.com</a></li></ul>
+      </div>
+
+      <div class="footer-col footer-col-2"><ul class="social-media-list"><li><a href="https://github.com/ivalentinee"><svg class="svg-icon"><use xlink:href="/assets/minima-social-icons.svg#github"></use></svg> <span class="username">ivalentinee</span></a></li></ul>
+</div>
+
+      <div class="footer-col footer-col-3">
+        <p></p>
+      </div>
+    </div>
+
+  </div>
+
+</footer>
+</body>
+
+</html>
