@@ -144,6 +144,12 @@ permalink: /ttrpg/
 
 Жду (дождался!) ремастернутый «Основной бестиарий», потому что надоело конвертить вручную (да, я в курсе про [AoN](https://www.aonprd.com/), но я люблю бумагу).
 
+#### [Monster Core 2](https://store.paizo.com/pathfinder-monster-core-2/)
+![PF2E Monster Core 2](/assets/img/ttrpg/pf2-monster-core-2-closed.jpg){: height="300" }
+![PF2E Monster Core 2 Open](/assets/img/ttrpg/pf2-monster-core-2-open.jpg){: height="300" }
+
+Пока не успел оттуда заюзать монстров полноценно, но тот факт, что статы [тени первого уровня](https://2e.aonprd.com/Monsters.aspx?ID=4541) теперь не надо изображать переиначенным [бесом](https://2e.aonprd.com/Monsters.aspx?ID=3067) - уже радость.
+
 #### [NPC Core](https://store.paizo.com/pathfinder-npc-core/)
 ![PF2E NPC Core](/assets/img/ttrpg/pf2-npc-core-closed.jpg){: height="300" }
 ![PF2E NPC Core Open](/assets/img/ttrpg/pf2-npc-core-open.jpg){: height="300" }
@@ -205,6 +211,18 @@ permalink: /ttrpg/
 Брал, чтобы оттуда воровать монстров и карты для игр в своём сеттинге, но может однажды и сыграю с кем-нибудь.
 
 ### Прочее
+
+#### [Стартовый набор](https://hobbygames.ru/pathfinder-nastolnaja-rolevaja-igra-vtoraja-redakcija-startovij-nabor)
+
+![PF2E Beginner Box](/assets/img/ttrpg/pf2-beginner-box.jpg){: height="300" }
+
+Думал, что будет просто лежать в коллекции, но нет, стартер пройден!
+
+Ну и, конечно, стартер 5E (2014) не идёт ни в какое сравнение.
+
+Кроме того, что тут есть большое количество фишек монстров и NPC, в отличие от стартера D&Dшного, книги игрока и ведущего дают информацию по тому как делать своих персонажей (в D&Dшном только листы с прегенами), как вести игры, и ещё впридачу куча статблоков монстров и даже отдельный раздел с волшебными предметами.
+
+Можно брать этот стартер, и играть __не только стартовое приключение__. Визардам такое и не снилось.
 
 #### [Ширма для основной книги ведущего](https://hobbygames.ru/pathfinder-nri-vtoraja-redakcija-shirma-dlja-osnovnoj-knigi-vedushhego)
 ![PF2E GM Screen Cover](/assets/img/ttrpg/pf2-screen-cover.jpg){: height="200" }
